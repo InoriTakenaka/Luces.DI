@@ -215,7 +215,7 @@ public class SingleResolveTests
     }
 
     [Fact]
-    public void Indirect_dependency_implementation_is_reported_and_the_source_registration_is_kept()
+    public void Referenced_library_implementation_is_reported_and_the_source_registration_is_kept()
     {
         var contracts = CompileReference(
             "Contracts",

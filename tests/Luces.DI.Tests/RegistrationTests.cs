@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using Xunit;
 using static Luces.DI.Tests.GeneratorTest;
 
@@ -202,7 +203,7 @@ public class RegistrationTests
     [Fact]
     public void Partial_and_duplicate_registrations_collapse_in_deterministic_order()
     {
-        var result = Run("""
+        var beta = Parse("""
             using Luces.DI;
 
             namespace Demo;
@@ -211,21 +212,33 @@ public class RegistrationTests
 
             public interface IBeta { }
 
-            [RegisterScoped]
-            public partial class Alpha : IAlpha { }
-
-            [RegisterScoped]
-            public partial class Alpha { }
-
             [RegisterTransient]
             [RegisterTransient(typeof(IBeta))]
             public sealed class Beta : IBeta { }
-            """);
+
+            [RegisterScoped]
+            public partial class Alpha : IAlpha { }
+            """, "Beta.cs");
+
+        var alpha = Parse("""
+            using Luces.DI;
+
+            namespace Demo;
+
+            [RegisterScoped]
+            [RegisterScoped(Key = "alpha")]
+            public partial class Alpha { }
+            """, "Alpha.cs");
+
+        var compilation = CreateCompilation([beta, alpha]);
+        GeneratorDriver driver = CreateDriver();
+        var result = Run(ref driver, compilation);
 
         result.AssertDiagnostics();
         Assert.Equal(new[]
         {
             "services.AddScoped<global::Demo.IAlpha, global::Demo.Alpha>();",
+            "services.AddKeyedScoped<global::Demo.IAlpha, global::Demo.Alpha>(\"alpha\");",
             "services.AddTransient<global::Demo.IBeta, global::Demo.Beta>();",
         }, result.Statements);
     }
