@@ -12,6 +12,8 @@ internal static class GeneratorTest
     private const string DefinitionsHint = "DiRegistration.Definitions.g.cs";
     private const string RegistrationsHint = "GeneratedDiRegistrations.g.cs";
 
+    private static readonly CSharpParseOptions ParseOptions = CSharpParseOptions.Default;
+
     private static readonly MetadataReference DependencyInjection = MetadataReference.CreateFromFile(
         typeof(Microsoft.Extensions.DependencyInjection.IServiceCollection).Assembly.Location);
 
@@ -24,27 +26,13 @@ internal static class GeneratorTest
         string assemblyName = "TestApp",
         params MetadataReference[] extraReferences)
     {
-        var options = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (definitionNamespace is not null)
-            options["build_property.DiRegistrationNamespace"] = definitionNamespace;
-        if (singleResolve is not null)
-            options["build_property.AutoDiSingleResolveServices"] = singleResolve;
+        var compilation = CreateCompilation([Parse(source, "Program.cs")], assemblyName, extraReferences);
+        var driver = CreateDriver(definitionNamespace, singleResolve);
+        return Run(ref driver, compilation);
+    }
 
-        var references = ImmutableArray.CreateBuilder<MetadataReference>(RuntimeReferences.Length + extraReferences.Length + 1);
-        references.AddRange(RuntimeReferences);
-        references.Add(DependencyInjection);
-        references.AddRange(extraReferences);
-
-        var compilation = CSharpCompilation.Create(
-            assemblyName,
-            [CSharpSyntaxTree.ParseText(source, path: "Program.cs")],
-            references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(
-            [new Luces.DI.Generators.DiRegistrationGenerator().AsSourceGenerator()],
-            optionsProvider: new OptionsProvider(options));
-
+    public static Result Run(ref GeneratorDriver driver, CSharpCompilation compilation)
+    {
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var updated, out _);
         var run = driver.GetRunResult();
 
@@ -69,6 +57,42 @@ internal static class GeneratorTest
         }
 
         return new Result(run.Diagnostics, definitions, registrations);
+    }
+
+    internal static SyntaxTree Parse(string source, string path) =>
+        CSharpSyntaxTree.ParseText(source, ParseOptions, path);
+
+    internal static CSharpCompilation CreateCompilation(
+        IEnumerable<SyntaxTree> syntaxTrees,
+        string assemblyName = "TestApp",
+        params MetadataReference[] extraReferences)
+    {
+        var references = ImmutableArray.CreateBuilder<MetadataReference>(RuntimeReferences.Length + extraReferences.Length + 1);
+        references.AddRange(RuntimeReferences);
+        references.Add(DependencyInjection);
+        references.AddRange(extraReferences);
+
+        return CSharpCompilation.Create(
+            assemblyName,
+            syntaxTrees,
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+    }
+
+    internal static GeneratorDriver CreateDriver(
+        string? definitionNamespace = null,
+        string? singleResolve = null)
+    {
+        var options = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (definitionNamespace is not null)
+            options["build_property.DiRegistrationNamespace"] = definitionNamespace;
+        if (singleResolve is not null)
+            options["build_property.AutoDiSingleResolveServices"] = singleResolve;
+
+        return CSharpGeneratorDriver.Create(
+            [new Luces.DI.Generators.DiRegistrationGenerator().AsSourceGenerator()],
+            parseOptions: ParseOptions,
+            optionsProvider: new OptionsProvider(options));
     }
 
     public static MetadataReference CompileReference(string assemblyName, string source, params MetadataReference[] references)
@@ -129,6 +153,22 @@ internal static class GeneratorTest
             Assert.Equal(
                 ids.OrderBy(static id => id, StringComparer.Ordinal),
                 diagnostics.Select(static diagnostic => diagnostic.Id).OrderBy(static id => id, StringComparer.Ordinal));
+        }
+
+        public void AssertDiagnosticOn(string id, string declarationIdentifier)
+        {
+            Assert.Single(diagnostics, diagnostic =>
+                diagnostic.Id == id && PointsAtDeclaration(diagnostic, declarationIdentifier));
+        }
+
+        private static bool PointsAtDeclaration(Diagnostic diagnostic, string declarationIdentifier)
+        {
+            var node = diagnostic.Location.SourceTree?.GetRoot().FindToken(diagnostic.Location.SourceSpan.Start).Parent;
+            if (node is null)
+                return false;
+
+            var declaration = node.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().FirstOrDefault();
+            return declaration?.Identifier.ValueText == declarationIdentifier;
         }
 
         private static string[] ExtractStatements(SyntaxTree? registrations)

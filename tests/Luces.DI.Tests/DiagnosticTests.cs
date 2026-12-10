@@ -62,6 +62,8 @@ public class DiagnosticTests
             """);
 
         result.AssertDiagnostics("DIREG003", "DIREG003");
+        result.AssertDiagnosticOn("DIREG003", "LocalClock");
+        result.AssertDiagnosticOn("DIREG003", "Secret");
         Assert.Equal(
             new[]
             {
@@ -98,6 +100,8 @@ public class DiagnosticTests
             """);
 
         result.AssertDiagnostics("DIREG004", "DIREG004");
+        result.AssertDiagnosticOn("DIREG004", "Flipped");
+        result.AssertDiagnosticOn("DIREG004", "Inner");
         Assert.Equal(
             new[]
             {
